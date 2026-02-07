@@ -1,0 +1,58 @@
+version: "3.9"
+
+services:
+  mongodb:
+    image: mongo:6.0
+    container_name: menu-mongo
+    restart: always
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: example
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - menu-parser-network
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: menu-rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"     # очередь
+      - "15672:15672"   # веб-панель RabbitMQ
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    networks:
+      - menu-parser-network
+
+  api:
+    build: ./api
+    container_name: menu-api
+    restart: always
+    depends_on:
+      - mongodb
+      - rabbitmq
+    ports:
+      - "8080:8080"
+    networks:
+      - menu-parser-network
+
+  worker:
+    build: ./worker
+    container_name: menu-worker
+    restart: always
+    depends_on:
+      - mongodb
+      - rabbitmq
+    networks:
+      - menu-parser-network
+
+networks:
+  menu-parser-network:
+    driver: bridge
+
+volumes:
+  mongo_data:

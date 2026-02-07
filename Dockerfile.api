@@ -1,0 +1,49 @@
+# Multi-stage build для минимизации размера образа
+# Почему multi-stage? Финальный образ будет меньше (без компилятора Go)
+
+# Stage 1: Build
+FROM golang:1.21-alpine AS builder
+
+# Устанавливаем зависимости для сборки
+RUN apk add --no-cache git
+
+# Рабочая директория
+WORKDIR /app
+
+# Копируем go.mod и go.sum (для кэширования слоёв Docker)
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Копируем весь код
+COPY . .
+
+# Собираем приложение
+# CGO_ENABLED=0 - статическая сборка, не требует glibc
+# -ldflags="-s -w" - убираем отладочную информацию для уменьшения размера
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/bin/api ./cmd/api
+
+# Stage 2: Runtime
+FROM alpine:latest
+
+# Устанавливаем CA сертификаты (нужны для HTTPS запросов к Google API)
+RUN apk --no-cache add ca-certificates
+
+WORKDIR /root/
+
+# Копируем только бинарник из builder stage
+COPY --from=builder /app/bin/api .
+
+# Пользователь без root прав (безопасность)
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+
+# Healthcheck для Docker
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/api/v1/health || exit 1
+
+# Порт приложения
+EXPOSE 8080
+
+# Запускаем приложение
+CMD ["./api"]
+
